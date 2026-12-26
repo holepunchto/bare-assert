@@ -1,3 +1,4 @@
+// Modified to preserve exceptions raised while matching assertion errors.
 const inspect = require('bare-inspect')
 const type = require('bare-type')
 const CycleDetection = require('./lib/cycle-detection')
@@ -122,27 +123,26 @@ exports.doesNotMatch = function doesNotMatch(actual, regexp, message) {
 }
 
 function assertError(actual, expected, opts = defaultDeepStrictOptions()) {
-  if (expected === undefined) return [true, undefined]
+  if (expected === undefined) return true
 
   const t = type(expected)
 
   if (t.isRegExp()) {
-    if (expected.test(actual)) return [true, undefined]
+    if (expected.test(actual)) return true
   } else if (t.isFunction()) {
-    if (expected.prototype !== undefined && actual instanceof expected) return [true, undefined]
+    if (expected.prototype !== undefined && actual instanceof expected) return true
 
-    try {
-      if (expected(actual) === true) return [true, null]
-    } catch (err) {
-      return [false, err.message]
-    }
+    // Error subclasses are constructors, not validation callbacks.
+    if (Error.isPrototypeOf(expected)) return false
+
+    if (expected(actual) === true) return true
   } else if (t.isError() || expected instanceof Error) {
-    if (deepStrictEqualError(actual, expected, opts)) return [true, undefined]
+    if (deepStrictEqualError(actual, expected, opts)) return true
   } else if (t.isObject()) {
-    if (assertErrorObject(actual, expected, opts)) return [true, undefined]
+    if (assertErrorObject(actual, expected, opts)) return true
   }
 
-  return [false, undefined]
+  return false
 }
 
 function assertErrorObject(actual, expected, opts) {
@@ -186,11 +186,7 @@ exports.throws = function throws(fn, error, message) {
     assertFail({ message, operator: 'throws' }, throws)
   }
 
-  const [result, errorMessage] = assertError(actual, error)
-
-  if (result === true) return
-
-  if (errorMessage && message === undefined) message = errorMessage
+  if (assertError(actual, error)) return
 
   assertFail({ message, actual, expected: error, operator: 'throws' }, throws)
 }
@@ -212,12 +208,7 @@ exports.doesNotThrow = function doesNotThrow(fn, error, message) {
 
   if (actual === noException) return
 
-  const [result, errorMessage] = assertError(actual, error)
-
-  if (result === false && message === undefined) {
-    if (errorMessage) message = errorMessage
-    else throw actual
-  }
+  if (!assertError(actual, error)) throw actual
 
   assertFail({ message, actual, expected: error, operator: 'doesNotThrow' }, doesNotThrow)
 }
@@ -246,11 +237,7 @@ exports.rejects = async function rejects(fn, error, message) {
     assertFail({ message, operator: 'rejects' }, rejects)
   }
 
-  const [result, errorMessage] = assertError(actual, error)
-
-  if (result === true) return
-
-  if (errorMessage && message === undefined) message = errorMessage
+  if (assertError(actual, error)) return
 
   assertFail({ message, actual, expected: error, operator: 'rejects' }, rejects)
 }
@@ -275,12 +262,7 @@ exports.doesNotReject = async function doesNotReject(fn, error, message) {
 
   if (actual === noException) return
 
-  const [result, errorMessage] = assertError(actual, error)
-
-  if (result === false) {
-    if (errorMessage && message === undefined) message = errorMessage
-    else throw actual
-  }
+  if (!assertError(actual, error)) throw actual
 
   assertFail({ message, actual, expected: error, operator: 'doesNotReject' }, doesNotReject)
 }

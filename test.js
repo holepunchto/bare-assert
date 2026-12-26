@@ -1,3 +1,4 @@
+// Modified to cover exception identity while matching assertion errors.
 const test = require('brittle')
 const assert = require('.')
 const hopcroftKarp = require('./lib/hopcroft-karp')
@@ -4449,4 +4450,68 @@ test('Hopcroft-karp', (t) => {
     ]),
     true
   )
+})
+
+for (const method of ['throws', 'doesNotThrow', 'rejects', 'doesNotReject']) {
+  test(`${method}, throwing validator preserves identity`, async (t) => {
+    const original = new Error('original')
+    const values = [new Error('validator'), null, undefined, 0, '', Symbol('validator'), {}]
+    const async = method === 'rejects' || method === 'doesNotReject'
+
+    for (const value of values) {
+      for (const message of [undefined, 'custom message']) {
+        const input = async
+          ? () => Promise.reject(original)
+          : () => {
+              throw original
+            }
+        let caught = false
+        let received
+
+        try {
+          await assert[method](
+            input,
+            () => {
+              throw value
+            },
+            message
+          )
+        } catch (err) {
+          caught = true
+          received = err
+        }
+
+        t.is(caught, true)
+        t.is(received, value)
+      }
+    }
+  })
+}
+
+test('error constructors remain matchers without calling their class body', async (t) => {
+  class Expected extends Error {}
+
+  const original = new TypeError('original')
+
+  for (const method of ['throws', 'doesNotThrow', 'rejects', 'doesNotReject']) {
+    const async = method === 'rejects' || method === 'doesNotReject'
+    const input = async
+      ? () => Promise.reject(original)
+      : () => {
+          throw original
+        }
+    let received
+
+    try {
+      await assert[method](input, Expected, 'custom message')
+    } catch (err) {
+      received = err
+    }
+
+    if (method === 'throws' || method === 'rejects') {
+      t.ok(received instanceof assert.AssertionError)
+    } else {
+      t.is(received, original)
+    }
+  }
 })
